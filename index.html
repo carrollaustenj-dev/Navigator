@@ -14,27 +14,36 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 Archivo,
 .tg{font-size:26px;font-weight:800;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#000;flex:none}
 .tn{font-size:28px;font-weight:800;line-height:1.05}
 .ts{font-size:14px;color:#bdbdbd;font-weight:700}
+.ts.bad{color:#ff8a80}
+.ts.ok{color:#7ee2a0}
 .map{position:relative;flex:1;border-radius:16px;overflow:hidden;background:#101012}
 .map svg{position:absolute;inset:0;width:100%;height:100%}
 .mute{position:absolute;right:10px;top:10px;height:44px;border-radius:22px;border:1px solid #444;background:#1b1b1e;color:#fff;font:700 14px Archivo,sans-serif;padding:0 14px}
 .start{position:absolute;inset:0;margin:auto;width:min(80%,280px);height:64px;border-radius:16px;border:0;background:#2fbf5b;color:#000;font:800 20px Archivo,sans-serif}
+.help{position:absolute;left:12px;right:12px;bottom:12px;background:#1b1b1e;border:1px solid #444;border-radius:12px;padding:10px 12px;font-size:14px;color:#ddd}
 .cur{background:#fff;color:#000;border-radius:12px;padding:8px 14px;font-weight:800;font-size:22px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar{display:flex;gap:6px;flex-wrap:wrap}
-.bar button{flex:1;height:40px;border-radius:10px;border:1px solid #333;background:#111;color:#bbb;font:700 14px Archivo,sans-serif}
-.bar button[aria-pressed=true]{background:#fff;color:#000}
+.bar{display:flex;gap:6px;align-items:flex-end}
+.bar button{height:44px;border-radius:10px;border:1px solid #333;background:#111;color:#ddd;font:700 15px Archivo,sans-serif;padding:0 14px}
+.lv{position:relative;flex:1;display:flex;flex-direction:column;gap:6px}
+.lv .opts{display:flex;flex-direction:column;gap:6px}
+.lv .opts button[aria-pressed=true]{background:#fff;color:#000}
 </style>
 </head>
 <body>
 <div class="app">
-  <div class="top"><div class="trow"><div class="tg">•</div><div><div class="tn">Awareness</div><div class="ts" id="status">Tap Start, then allow location</div></div></div></div>
-  <div class="map" id="map"><svg id="svg"></svg><button class="mute" id="mute">Muted</button><button class="start" id="start">Start</button></div>
+  <div class="top"><div class="trow"><div class="tg">•</div><div><div class="tn">Awareness</div><div class="ts" id="gps">Location: tap Start</div><div class="ts" id="streets">Streets: waiting for location</div></div></div></div>
+  <div class="map" id="map"><svg id="svg"></svg><button class="mute" id="mute">Muted</button><button class="start" id="start">Start</button><div class="help" id="help" hidden></div></div>
   <div class="cur" id="cur">—</div>
-  <div class="bar" id="lvl"><button data-v="3" aria-pressed="true">Level 3</button><button data-v="2" aria-pressed="false">Level 2</button><button data-v="1" aria-pressed="false">Level 1</button><button id="units" data-u="1">ft · mi</button></div>
+  <div class="bar">
+    <div class="lv"><div class="opts" id="opts" hidden><button data-v="3" aria-pressed="true">Level 3 · every road</button><button data-v="2" aria-pressed="false">Level 2 · side roads</button><button data-v="1" aria-pressed="false">Level 1 · major roads</button></div><button id="lvlbtn">Help level 3 ▾</button></div>
+    <button id="units">ft · mi</button>
+  </div>
 </div>
 <script>
 {
-const S={lvl:3,us:true,muted:true,ways:[],nw:new Map(),ref:null,loading:false,last:null,heading:null,prevWay:null,list:[],cur:'',acc:null};
+const S={lvl:3,us:true,muted:true,ways:[],nw:new Map(),ref:null,loading:false,last:null,heading:null,prevWay:null,list:[],cur:'',acc:null,watch:null,retryAt:0,gotFix:false};
 const $=id=>document.getElementById(id);
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const MAP={north:'N',south:'S',east:'E',west:'W',street:'ST',avenue:'AV',road:'RD',boulevard:'BLVD',drive:'DR',lane:'LN',court:'CT',place:'PL',parkway:'PKWY',highway:'HWY',circle:'CIR',terrace:'TER',square:'SQ',trail:'TRL',expressway:'EXPY',turnpike:'TPKE',route:'RT',center:'CTR'};
 const abbr=name=>{if(!name)return '';const t=name.replace(/[.,]/g,'').split(/\s+/).filter(Boolean).map(x=>{const l=x.toLowerCase();if(MAP[l])return MAP[l];const m=l.match(/^(\d+)(st|nd|rd|th)$/);return m?m[1]:x.toUpperCase()});
  if(t.length===3&&/^[NSEW]$/.test(t[0])&&/^\d+$/.test(t[1]))return t.join('');
@@ -46,7 +55,10 @@ const bear=(a,b)=>(Math.atan2(b[0]-a[0],b[1]-a[1])*180/Math.PI+360)%360;
 const ad=(a,b)=>((a-b+540)%360)-180;
 const len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
 const CR={motorway:3,trunk:3,primary:3,secondary:2,tertiary:2};
-const cls=h=>(CR[h.replace('_link','')]||1)===3?'primary':(CR[h.replace('_link','')]===2?'secondary':'residential');
+const rk=h=>CR[(h||'').replace('_link','')]||1;
+const cls=h=>rk(h)===3?'primary':rk(h)===2?'secondary':'residential';
+const say=(id,t,kind)=>{const e=$(id);e.textContent=t;e.className='ts'+(kind?' '+kind:'')};
+const help=t=>{$('help').textContent=t||'';$('help').hidden=!t};
 function build(j,lat,lon){
  S.ref=[lat,lon];
  S.ways=j.elements.filter(e=>e.type==='way'&&e.geometry&&e.nodes&&e.nodes.length===e.geometry.length).map(e=>{const t=e.tags||{};
@@ -60,12 +72,13 @@ function locate(P,h){let best=null;
   const s=bear(A,B);const dir=Math.abs(ad(h,s))<60?1:Math.abs(ad(h,s+180))<60?-1:0;if(!dir)continue;
   const sc=d-(S.prevWay===w.id?6:0);if(!best||sc<best.sc)best={wi,j,dir,Q,sc}}});
  return best}
+function nearest(P){let best=null;S.ways.forEach(w=>{if(w.closed)return;for(let j=0;j<w.pts.length-1;j++){const A=w.pts[j],B=w.pts[j+1],vx=B[0]-A[0],vy=B[1]-A[1],L2=vx*vx+vy*vy;if(L2<.01)continue;const t=Math.max(0,Math.min(1,((P[0]-A[0])*vx+(P[1]-A[1])*vy)/L2)),d=len(P,[A[0]+t*vx,A[1]+t*vy]);if(!best||d<best.d)best={w,d}}});return best}
 function classify(pt,tb,list,curName){const rank={'':0,x:1,in:2,go:3},sides={L:'',R:''},named=[];
  for(const [oi,idx] of list){const o=S.ways[oi];if(o.name&&o.name===curName)continue;named.push(o);
   for(const nb of [idx-1,idx+1]){if(nb<0||nb>=o.pts.length)continue;const rel=ad(bear(pt,o.pts[nb]),tb);const side=rel<-25?'L':rel>25?'R':null;if(!side)continue;
    const v=o.closed?'x':o.ow===0?'go':((o.ow===1)===(nb>idx)?'go':'in');if(rank[v]>rank[sides[side]])sides[side]=v}}
  if(!named.length||(!sides.L&&!sides.R))return null;
- named.sort((a,b)=>(!!b.name-!!a.name)||((CR[b.hw]||1)-(CR[a.hw]||1)));
+ named.sort((a,b)=>(!!b.name-!!a.name)||(rk(b.hw)-rk(a.hw)));
  return {name:abbr(named[0].name)||'UNNAMED',L:sides.L,R:sides.R,cls:cls(named[0].hw)}}
 function ahead(b){let wi=b.wi,w=S.ways[wi],dir=b.dir,k=dir>0?b.j+1:b.j,prev=b.Q,dist=0,tb=dir>0?bear(w.pts[b.j],w.pts[b.j+1]):bear(w.pts[b.j+1],w.pts[b.j]);
  const curName=w.name,out=[],seen=new Set();let guard=0;
@@ -77,44 +90,63 @@ function ahead(b){let wi=b.wi,w=S.ways[wi],dir=b.dir,k=dir>0?b.j+1:b.j,prev=b.Q,
   if(atEnd){if(!cont)break;wi=cont.oi;w=S.ways[wi];dir=cont.dir;k=cont.idx+dir;prev=pt;continue}
   prev=pt;k+=dir}
  return out}
-async function load(lat,lon){S.loading=true;status('Loading streets…');
+const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+async function load(lat,lon){S.loading=true;say('streets','Streets: loading map data…');
  const q=`[out:json][timeout:20];way(around:800,${lat},${lon})[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];out geom;`;
- try{const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});if(!r.ok)throw new Error(r.status);build(await r.json(),lat,lon)}
- catch(e){status('Street data unavailable, retrying soon');S.ref=null}
- S.loading=false;if(S.last)update(S.last)}
-function status(t){$('status').textContent=t}
+ let ok=false,why='';
+ for(const url of SERVERS){try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:ctl.signal});clearTimeout(tm);
+   if(!r.ok){why='server busy ('+r.status+')';continue}
+   const j=await r.json();build(j,lat,lon);ok=true;say('streets','Streets: '+S.ways.length+' roads loaded','ok');break}
+  catch(e){why=e.name==='AbortError'?'server timed out':'no connection to map server'}}
+ if(!ok){S.ref=null;S.retryAt=Date.now()+15000;say('streets','Streets: '+why+', retrying in 15 s','bad')}
+ S.loading=false;if(ok&&S.last)update(S.last)}
 function update(fix){S.last=fix;const {latitude:lat,longitude:lon,heading,speed,accuracy}=fix.coords;S.acc=accuracy;
- if(!S.ref){if(!S.loading)load(lat,lon);return}
+ if(!S.gotFix){S.gotFix=true;help('')}
+ say('gps','Location: found ±'+fmt(accuracy),accuracy>60?'bad':'ok');
+ if(!S.ref){if(!S.loading&&Date.now()>=S.retryAt)load(lat,lon);draw();return}
  const P=proj(lat,lon);
  if(Math.hypot(P[0],P[1])>400&&!S.loading){load(lat,lon);return}
  if(heading!=null&&!isNaN(heading)&&speed>1)S.heading=heading;else if(S.prevP&&len(S.prevP,P)>10)S.heading=bear(S.prevP,P);
  if(!S.prevP||len(S.prevP,P)>10)S.prevP=P;
- if(S.heading==null){status('Start moving to set your direction');draw();return}
+ if(S.heading==null){const n=nearest(P);S.cur=n&&n.d<35?(abbr(n.w.name)||'UNNAMED'):'';S.list=[];say('streets','Streets: start moving to set your direction');draw();return}
  const b=locate(P,S.heading);
- if(!b){status('Not on a mapped road');S.list=[];draw();return}
+ if(!b){S.list=[];S.cur='';say('streets','Streets: not on a mapped road right now');draw();return}
  S.prevWay=S.ways[b.wi].id;S.cur=abbr(S.ways[b.wi].name)||'UNNAMED';S.list=ahead(b);
- status('GPS ±'+fmt(accuracy));draw()}
+ say('streets','Streets: '+(S.list.length?S.list.length+' coming up':'no cross streets ahead'),'ok');draw()}
+function onErr(e){
+ if(e.code===1){say('gps','Location: blocked','bad');help('Location is blocked. On your Pixel: Settings › Apps › Brave › Permissions › Location › Allow. Then in Brave tap the icon left of the address › Site settings › Location › Allow. Then tap Start.');$('start').hidden=false;stop();store.set('nav-on','')}
+ else if(e.code===2){say('gps','Location: phone has no position yet','bad');if(!S.gotFix)help('Your phone can\'t get a position. Check that Location is turned on in the quick settings pulldown, and try outside or by a window.')}
+ else{say('gps','Location: still searching for GPS…','bad');if(!S.gotFix)help('Still waiting on GPS. Check that Location is on in the quick settings pulldown and that you\'re not in a garage or deep indoors.')}}
+function stop(){if(S.watch!=null){navigator.geolocation.clearWatch(S.watch);S.watch=null}}
+let wake=null;
+async function lock(){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}
+function begin(){$('start').hidden=true;store.set('nav-on','1');lock();
+ if(!window.isSecureContext){say('gps','Location: page must open with https://','bad');return}
+ if(!navigator.geolocation){say('gps','Location: this browser has no location','bad');return}
+ say('gps','Location: searching…');stop();
+ navigator.geolocation.getCurrentPosition(update,()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:10000});
+ S.watch=navigator.geolocation.watchPosition(update,onErr,{enableHighAccuracy:true,maximumAge:2000,timeout:30000})}
 function draw(){const svg=$('svg'),W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;$('cur').textContent=S.cur||'—';
  const iy=H*2/3,cx=W/2,rw=44,list=S.list.slice(0,3),far=list[1]?list[1].d:list[0]?list[0].d:150,span=Math.max(180,Math.min(900,far*1.25)),k=(iy-40)/span;
- let o=`<rect x="${cx-rw/2}" y="0" width="${rw}" height="${H}" fill="#2b2b30"/><line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="#55555c" stroke-width="2" stroke-dasharray="14 14"/>`;const lab=[];
- for(const c of list){if(c.d>span)continue;const y=iy-c.d*k,on=S.lvl===3||(S.lvl===2?c.cls!=='primary':c.cls==='primary'),op=on?1:.38;
+ let o=`<rect x="${cx-rw/2}" y="0" width="${rw}" height="${H}" fill="#2b2b30"/><line x1="${cx}" y1="0" x2="${cx}" y2="${H}" stroke="#55555c" stroke-width="2" stroke-dasharray="14 14"/>`;const lab=[];const shown=[];
+ for(const c of list){if(c.d>span)continue;shown.push(c);const y=iy-c.d*k,on=S.lvl===3||(S.lvl===2?c.cls!=='primary':c.cls==='primary'),op=on?1:.38;
   const band=(x,w,v)=>v===''?'':v==='x'?`<rect x="${x}" y="${y-11}" width="${w}" height="22" fill="none" stroke="#3a3a3e" stroke-dasharray="6 6"/>`:`<rect x="${x}" y="${y-11}" width="${w}" height="22" fill="#24242a" opacity="${op}"/>`;
   o+=band(0,cx-rw/2,c.L)+band(cx+rw/2,W-cx-rw/2,c.R);
   const ar=(v,left)=>{if(v===''||v==='x')return '';const g=v==='go'?(left?'←':'→'):(left?'→':'←');return `<text x="${left?cx-rw/2-30:cx+rw/2+30}" y="${y+7}" text-anchor="middle" font-size="22" font-weight="800" fill="${v==='go'?'#fff':'#5c5c62'}" opacity="${op}">${g}</text>`};
   o+=ar(c.L,true)+ar(c.R,false);
   lab.push(`<text x="12" y="${y-20}" font-size="15" font-weight="800" fill="#fff" opacity="${op}"></text><text x="${W-12}" y="${y-20}" text-anchor="end" font-size="14" font-weight="700" fill="#b5b5b5" opacity="${op}">${fmt(c.d)}</text>`)}
  o+=`<g id="labs" style="paint-order:stroke;stroke:#101012;stroke-width:4px">${lab.join('')}</g><polygon points="${cx},${iy-18} ${cx-13},${iy+13} ${cx},${iy+6} ${cx+13},${iy+13}" fill="#1e88ff" stroke="#fff" stroke-width="2"/>`;
- svg.innerHTML=o;const names=svg.querySelectorAll('#labs text:nth-child(odd)');let i=0;for(const c of list){if(c.d>span)continue;names[i++].textContent=c.name}}
-let wake=null;
-$('start').onclick=async()=>{$('start').hidden=true;status('Finding you…');
- try{wake=await navigator.wakeLock?.request('screen')}catch(e){}
- document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}});
- if(!navigator.geolocation){status('This browser has no location');return}
- navigator.geolocation.watchPosition(update,e=>{status(e.code===1?'Location blocked: allow it in browser settings':'Waiting for GPS…');if(e.code===1)$('start').hidden=false},{enableHighAccuracy:true,maximumAge:1000,timeout:20000})};
+ svg.innerHTML=o;const names=svg.querySelectorAll('#labs text:nth-child(odd)');shown.forEach((c,i)=>{names[i].textContent=c.name})}
+$('start').onclick=begin;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&store.get('nav-on')==='1'){lock();begin()}});
 $('mute').onclick=()=>{S.muted=!S.muted;$('mute').textContent=S.muted?'Muted':'Sound on'};
-$('lvl').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='units'){S.us=!S.us;b.textContent=S.us?'ft · mi':'m · km';if(S.acc!=null)status('GPS ±'+fmt(S.acc));draw();return}
- S.lvl=+b.dataset.v;[...$('lvl').querySelectorAll('[data-v]')].forEach(x=>x.setAttribute('aria-pressed',x===b));draw()};
+$('lvlbtn').onclick=()=>{$('opts').hidden=!$('opts').hidden};
+$('opts').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lvl=+b.dataset.v;[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',x===b));$('opts').hidden=true;$('lvlbtn').textContent='Help level '+S.lvl+' ▾';store.set('nav-lvl',S.lvl);draw()};
+$('units').onclick=()=>{S.us=!S.us;$('units').textContent=S.us?'ft · mi':'m · km';if(S.acc!=null)say('gps','Location: found ±'+fmt(S.acc),S.acc>60?'bad':'ok');draw()};
+const lv=+store.get('nav-lvl');if(lv>=1&&lv<=3){S.lvl=lv;$('lvlbtn').textContent='Help level '+lv+' ▾';[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===lv))}
 new ResizeObserver(draw).observe($('map'));
+if(store.get('nav-on')==='1'){navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state==='granted')begin()}).catch(()=>{})}
 window.__nav={S,build,locate,ahead,abbr,proj};
 }
 </script>
