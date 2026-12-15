@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Navigator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#000000">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;min-width:0}
@@ -155,6 +159,7 @@ $('units').onclick=()=>{S.us=!S.us;$('units').textContent=S.us?'ft · mi':'m · 
 const lv=+store.get('nav-lvl');if(lv>=1&&lv<=3){S.lvl=lv;$('lvlbtn').textContent='Help level '+lv+' ▾';[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===lv))}
 new ResizeObserver(draw).observe($('map'));
 if(store.get('nav-on')==='1'){navigator.permissions?.query({name:'geolocation'}).then(p=>{if(p.state==='granted')begin()}).catch(()=>{})}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.__nav={S,build,locate,ahead,abbr,proj};
 }
 </script>
