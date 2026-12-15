@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 Archivo,Helvetica,Arial,sans-serif;-webkit-user-select:none;user-select:none}
 .app{height:100%;display:flex;flex-direction:column;gap:10px;padding:calc(10px + env(safe-area-inset-top,0px)) calc(10px + env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) calc(10px + env(safe-area-inset-left,0px))}
 .top{border:5px solid #3a3a3e;border-radius:16px;padding:12px 14px;background:#151517}
@@ -17,25 +18,29 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 Archivo,
 .ts.bad{color:#ff8a80}
 .ts.ok{color:#7ee2a0}
 .map{position:relative;flex:1;border-radius:16px;overflow:hidden;background:#101012}
-.map svg{position:absolute;inset:0;width:100%;height:100%}
-.mute{position:absolute;right:10px;top:10px;height:44px;border-radius:22px;border:1px solid #444;background:#1b1b1e;color:#fff;font:700 14px Archivo,sans-serif;padding:0 14px}
+.map>svg{position:absolute;inset:0;width:100%;height:100%}
+.mute{position:absolute;right:10px;top:10px;width:44px;height:44px;border-radius:50%;border:1px solid #444;background:#1b1b1e;color:#fff;padding:0;display:grid;place-items:center}
+.mute.off{color:#ff8a80}
+.mute svg{width:22px;height:22px}
 .start{position:absolute;inset:0;margin:auto;width:min(80%,280px);height:64px;border-radius:16px;border:0;background:#2fbf5b;color:#000;font:800 20px Archivo,sans-serif}
 .help{position:absolute;left:12px;right:12px;bottom:12px;background:#1b1b1e;border:1px solid #444;border-radius:12px;padding:10px 12px;font-size:14px;color:#ddd}
 .cur{background:#fff;color:#000;border-radius:12px;padding:8px 14px;font-weight:800;font-size:22px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar{display:flex;gap:6px;align-items:flex-end}
 .bar button{height:44px;border-radius:10px;border:1px solid #333;background:#111;color:#ddd;font:700 15px Archivo,sans-serif;padding:0 14px}
-.lv{position:relative;flex:1;display:flex;flex-direction:column;gap:6px}
-.lv .opts{display:flex;flex-direction:column;gap:6px}
+.lv{flex:1;display:flex}
+.lv>button{flex:1}
+.lv .opts{flex:1;display:flex;gap:6px}
+.lv .opts button{flex:1;padding:0 6px}
 .lv .opts button[aria-pressed=true]{background:#fff;color:#000}
 </style>
 </head>
 <body>
 <div class="app">
   <div class="top"><div class="trow"><div class="tg">•</div><div><div class="tn">Awareness</div><div class="ts" id="gps">Location: tap Start</div><div class="ts" id="streets">Streets: waiting for location</div></div></div></div>
-  <div class="map" id="map"><svg id="svg"></svg><button class="mute" id="mute">Muted</button><button class="start" id="start">Start</button><div class="help" id="help" hidden></div></div>
+  <div class="map" id="map"><svg id="svg"></svg><button class="mute off" id="mute" aria-label="Muted, tap to turn sound on"></button><button class="start" id="start">Start</button><div class="help" id="help" hidden></div></div>
   <div class="cur" id="cur">—</div>
   <div class="bar">
-    <div class="lv"><div class="opts" id="opts" hidden><button data-v="3" aria-pressed="true">Level 3 · every road</button><button data-v="2" aria-pressed="false">Level 2 · side roads</button><button data-v="1" aria-pressed="false">Level 1 · major roads</button></div><button id="lvlbtn">Help level 3 ▾</button></div>
+    <div class="lv"><div class="opts" id="opts" hidden><button data-v="1" aria-pressed="false">1 · major</button><button data-v="2" aria-pressed="false">2 · side</button><button data-v="3" aria-pressed="true">3 · all</button></div><button id="lvlbtn">Help level 3 ▾</button></div>
     <button id="units">ft · mi</button>
   </div>
 </div>
@@ -140,9 +145,12 @@ function draw(){const svg=$('svg'),W=svg.clientWidth,H=svg.clientHeight;if(!W||!
  svg.innerHTML=o;const names=svg.querySelectorAll('#labs text:nth-child(odd)');shown.forEach((c,i)=>{names[i].textContent=c.name})}
 $('start').onclick=begin;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&store.get('nav-on')==='1'){lock();begin()}});
-$('mute').onclick=()=>{S.muted=!S.muted;$('mute').textContent=S.muted?'Muted':'Sound on'};
-$('lvlbtn').onclick=()=>{$('opts').hidden=!$('opts').hidden};
-$('opts').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lvl=+b.dataset.v;[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',x===b));$('opts').hidden=true;$('lvlbtn').textContent='Help level '+S.lvl+' ▾';store.set('nav-lvl',S.lvl);draw()};
+const MIC='<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/>';
+const micIcon=()=>{const m=$('mute');m.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${MIC}${S.muted?'<path d="M3 3l18 18"/>':''}</svg>`;m.classList.toggle('off',S.muted);m.setAttribute('aria-label',S.muted?'Muted, tap to turn sound on':'Sound on, tap to mute')};
+micIcon();
+$('mute').onclick=()=>{S.muted=!S.muted;micIcon()};
+$('lvlbtn').onclick=()=>{$('opts').hidden=false;$('lvlbtn').hidden=true};
+$('opts').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lvl=+b.dataset.v;[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',x===b));$('opts').hidden=true;$('lvlbtn').hidden=false;$('lvlbtn').textContent='Help level '+S.lvl+' ▾';store.set('nav-lvl',S.lvl);draw()};
 $('units').onclick=()=>{S.us=!S.us;$('units').textContent=S.us?'ft · mi':'m · km';if(S.acc!=null)say('gps','Location: found ±'+fmt(S.acc),S.acc>60?'bad':'ok');draw()};
 const lv=+store.get('nav-lvl');if(lv>=1&&lv<=3){S.lvl=lv;$('lvlbtn').textContent='Help level '+lv+' ▾';[...$('opts').children].forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===lv))}
 new ResizeObserver(draw).observe($('map'));
